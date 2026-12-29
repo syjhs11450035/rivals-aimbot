@@ -1,6 +1,6 @@
 # Rivals Aimbot（開源免費）
 
-Roblox Rivals 私人伺服器用 Lua 腳本，CC BY 4.0 授權，免費開源。
+Roblox Rivals 私人伺服器用 Lua 腳本，CC BY-NC-ND 4.0 授權（可分享、不可改編、不可販售）。
 
 ## 使用說明
 - **Q** 自動射擊開關（按住 E 瞄準才射，開鏡 0.5 秒後才射）
@@ -18,3 +18,6 @@ Roblox Rivals 私人伺服器用 Lua 腳本，CC BY 4.0 授權，免費開源。
 紅 = 他看得見你／黃 = 移動約 20 步看得見你／綠 = 看不見／藍 = 隊友
 
 規格與實現見 `功能與實現.md`。
+
+## 問題回報
+有問題可在 GitHub 倉庫提出 Issue：https://github.com/syjhs11450035/rivals-aimbot/issues
