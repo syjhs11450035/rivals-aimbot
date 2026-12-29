@@ -2,6 +2,11 @@
 
 Roblox Rivals 私人伺服器用 Lua 腳本，CC BY-NC-ND 4.0 授權（可分享、不可改編、不可販售）。
 
+## 一鍵載入
+```lua
+loadstring(game:HttpGet("https://raw.githubusercontent.com/syjhs11450035/rivals-aimbot/main/aimbot.lua"))()
+```
+
 ## 使用說明
 - **Q** 自動射擊開關（按住 E 瞄準才射，開鏡 0.5 秒後才射）
 - **E** 按住瞄準，放開停
