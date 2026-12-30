@@ -47,7 +47,7 @@ local Timers = {entity = 0, team = 0, farScan = 0, cleanup = 0, quality = 0,
 local Cache = {entities = nil, color = {}, preaim = {}, katanaSeen = {}, aimPart = nil}
 local markedTeammates = {}
 local highlights, espLabels, farHidden = {}, {}, {}
-local errorState = {untilAt = 0, lastAt = 0, count = 0, lastText = ""}
+local errorState = {untilAt = 0, lastAt = 0, count = 0, lastText = "", backoffUntil = 0, sameCount = 0}
 
 -- 連線生命週期：重跑先斷舊版
 _G.AimbotRunId = (_G.AimbotRunId or 0) + 1
@@ -134,7 +134,11 @@ function Team.detect()
 	end
 	local boundaryGap = (others[teammateOthers + 1] and others[teammateOthers + 1].dist or math.huge)
 		- (others[teammateOthers] and others[teammateOthers].dist or 0)
-	if boundaryGap < 30 then return end -- 斷層不明顯不標
+	-- 混合/分布不均防誤判：斷層要夠大、且隊友群本身要緊湊，否則不標
+	local innerSpread = (others[teammateOthers] and others[teammateOthers].dist or 0)
+		- (others[1] and others[1].dist or 0)
+	if boundaryGap < 50 or boundaryGap < innerSpread * 0.5 then return end
+	if teammateOthers > 0 and others[teammateOthers].dist > 250 then return end
 	for i = 1, math.min(teammateOthers, #others) do
 		markedTeammates[others[i].player.UserId] = true
 	end
@@ -569,6 +573,17 @@ function Render.esp(list, now)
 	for char, entry in pairs(highlights) do
 		if not seenHl[char] and entry.hl.Enabled then entry.hl.Enabled = false end
 	end
+	-- Highlight 上限 255：池超過 100 先釋放已隱藏的，避免累積爆上限
+	local poolCount = 0
+	for _ in pairs(highlights) do poolCount += 1 end
+	if poolCount > 100 then
+		for char, entry in pairs(highlights) do
+			if poolCount <= 100 then break end
+			if not entry.hl.Enabled then
+				entry.hl:Destroy(); highlights[char] = nil; poolCount -= 1
+			end
+		end
+	end
 	for char, label in pairs(espLabels) do
 		if not seenLabel[char] and label.bb.Enabled then label.bb.Enabled = false end
 	end
@@ -657,7 +672,7 @@ local function resetAll()
 	State.lastShot, State.quality, State.frameAvg, State.bfsStep = 0, 0, 1/30, 10
 	markedTeammates, Cache.color, Cache.preaim, Cache.katanaSeen, Cache.entities, Cache.aimPart = {}, {}, {}, {}, nil, nil
 	for k in pairs(Timers) do Timers[k] = 0 end
-	errorState = {untilAt = 0, lastAt = 0, count = 0, lastText = ""}
+	errorState = {untilAt = 0, lastAt = 0, count = 0, lastText = "", backoffUntil = 0, sameCount = 0}
 	hideEsp()
 	FarModels.restoreAll()
 	for _, f in ipairs(UI.lines) do f.Visible = false end
@@ -769,8 +784,12 @@ end
 local function cleanup(now)
 	if now - Timers.cleanup <= Config.intervals.cleanup then return end
 	Timers.cleanup = now
-	for char in pairs(Cache.color) do if not char.Parent then Cache.color[char] = nil end end
-	for char in pairs(Cache.preaim) do if not char.Parent then Cache.preaim[char] = nil end end
+	for char, e in pairs(Cache.color) do
+		if not char.Parent or (e.time and now - e.time > 5) then Cache.color[char] = nil end
+	end
+	for char, e in pairs(Cache.preaim) do
+		if not char.Parent or (e.time and now - e.time > 5) then Cache.preaim[char] = nil end
+	end
 	if Cache.aimPart and not Cache.aimPart.character.Parent then Cache.aimPart = nil end
 	for obj in pairs(farHidden) do if not obj.Parent then farHidden[obj] = nil end end
 	-- 池化 ESP 只在角色/實例真的消失時才 Destroy 釋放（Enabled=false 仍佔
@@ -847,12 +866,27 @@ local function mainLoop(deltaTime)
 	Render.lines(list, camera, preAimPoint)
 end
 
+-- 重生：舊角色狀態清掉，noclip/fly 依開關在新角色重新套用
+table.insert(connections, Player.CharacterAdded:Connect(function()
+	State.locked, State.prevTool, Cache.aimPart = nil, nil, nil
+	stopFly()
+	task.defer(function()
+		if State.noclip then setNoclip(true) end
+	end)
+end))
 UI.build()
 RunService:BindToRenderStep("Aimbot", Enum.RenderPriority.Camera.Value + 1, function(deltaTime)
+	if os.clock() < errorState.backoffUntil then return end -- 同錯誤連續失敗先退避，不每幀重跑
 	local ok, err = pcall(mainLoop, deltaTime)
+	if ok then errorState.sameCount = 0 return end
 	if not ok then
 		errorState.count += 1
 		local errText = tostring(err)
+		errorState.sameCount = (errText == errorState.lastText) and errorState.sameCount + 1 or 1
+		if errorState.sameCount >= 5 then
+			errorState.backoffUntil = os.clock() + 2
+			errorState.sameCount = 0
+		end
 		if errText ~= errorState.lastText or os.clock() - errorState.lastAt > 5 then
 			errorState.lastAt, errorState.lastText = os.clock(), errText
 			errorState.untilAt = os.clock() + 5
