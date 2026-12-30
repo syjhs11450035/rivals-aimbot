@@ -547,9 +547,9 @@ function Render.esp(list, now)
 				if tl and updateText then
 					local hum = p.character:FindFirstChildOfClass("Humanoid")
 					local root = myRoot()
-					tl.Text = string.format("%s %dHP %dm", p.character.Name,
-						hum and math.floor(hum.Health) or 0,
-						root and math.floor((p.root.Position - root.Position).Magnitude) or 0)
+					local tool = p.character:FindFirstChildOfClass("Tool")
+					tl.Text = string.format("%dHP%s", hum and math.floor(hum.Health) or 0,
+						tool and (" " .. tool.Name) or "")
 					tl.TextColor3 = p.color
 				end
 			end
