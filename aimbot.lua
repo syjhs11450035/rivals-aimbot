@@ -60,7 +60,7 @@ local connections, guiConnections = _G.AimbotConnections, {}
 pcall(function() RunService:UnbindFromRenderStep("Aimbot") end)
 
 -- ===== Weapon =====
-local Weapon = {name = "", profile = {speed = 0, gravity = 0, interval = 0.12, part = "head"}}
+local Weapon = {name = "", profile = {speed = 0, gravity = 0, interval = 0.12, part = "head"}, cache = {}}
 local WEAPON_PROFILES = {
 	{"grenade launcher", 120, 1, 0.8, "body"}, {"rpg", 150, 1, 1, "body"},
 	{"flare", 140, 1, 0.8, "body"}, {"exogun", 160, 0.5, 0.6, "body"},
@@ -84,13 +84,17 @@ function Weapon.update()
 	local tool = Player.Character and Player.Character:FindFirstChildOfClass("Tool")
 	local name = tool and string.lower(tool.Name) or ""
 	if name == Weapon.name then return end
-	Weapon.name, Weapon.profile = name, DEFAULT_PROFILE
+	Weapon.name = name
+	local cached = Weapon.cache[name]
+	if cached then Weapon.profile = cached return end
+	Weapon.profile = DEFAULT_PROFILE
 	for _, p in ipairs(WEAPON_PROFILES) do
 		if string.find(name, p[1], 1, true) then
 			Weapon.profile = {speed = p[2], gravity = p[3], interval = p[4], part = p[5]}
 			break
 		end
 	end
+	Weapon.cache[name] = Weapon.profile
 end
 
 -- ===== Team =====
@@ -104,6 +108,7 @@ function Team.isTeammate(other)
 		and Player.TeamColor ~= BrickColor.new("White")
 end
 function Team.detect()
+	local previous = markedTeammates
 	markedTeammates = {}
 	local root = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
 	if not root then return end
@@ -137,11 +142,21 @@ function Team.detect()
 	-- 混合/分布不均防誤判：斷層要夠大、且隊友群本身要緊湊，否則不標
 	local innerSpread = (others[teammateOthers] and others[teammateOthers].dist or 0)
 		- (others[1] and others[1].dist or 0)
-	if boundaryGap < 50 or boundaryGap < innerSpread * 0.5 then return end
-	if teammateOthers > 0 and others[teammateOthers].dist > 250 then return end
-	for i = 1, math.min(teammateOthers, #others) do
-		markedTeammates[others[i].player.UserId] = true
+	if boundaryGap < 50 or boundaryGap < innerSpread * 0.5 then markedTeammates = previous; return end
+	if teammateOthers > 0 and others[teammateOthers].dist > 250 then markedTeammates = previous; return end
+	-- 穩定性：同一組結果連續兩次偵測都一樣才真的標，避免分布瞬間變化誤判
+	local ids = {}
+	for i = 1, math.min(teammateOthers, #others) do ids[#ids + 1] = others[i].player.UserId end
+	table.sort(ids)
+	local key = table.concat(ids, ",")
+	if Team.lastKey == key then
+		for _, id in ipairs(ids) do markedTeammates[id] = true end
+	else
+		Team.lastKey = key
+		markedTeammates = Team.confirmed or {}
+		return
 	end
+	Team.confirmed = markedTeammates
 end
 
 -- ===== Entity =====
@@ -194,13 +209,11 @@ function Entity.get(now)
 	if not Cache.entities or now - Timers.entity >= Config.intervals.entity then
 		Cache.entities, Timers.entity = Entity.collect(), now
 	end
-	local list = table.clone(Cache.entities)
-	for i = #list, 1, -1 do
-		local p = list[i]
-		-- hum 是 collect 時快取的引用，不再每幀 FindFirstChildOfClass 找一次
-		if not p.character or not p.character.Parent or not p.root.Parent
-			or (p.hum and (not p.hum.Parent or p.hum.Health <= 0)) then
-			table.remove(list, i)
+	local list = {}
+	for _, p in ipairs(Cache.entities) do
+		if p.character and p.character.Parent and p.root.Parent
+			and not (p.hum and (not p.hum.Parent or p.hum.Health <= 0)) then
+			table.insert(list, p)
 		end
 	end
 	return list
@@ -274,13 +287,7 @@ local UI = {gui = nil, label = nil, panel = nil, lines = {}, crossH = nil, cross
 local playerGui = Player:WaitForChild("PlayerGui")
 local oldGui = playerGui:FindFirstChild("AimbotStatus")
 if oldGui then oldGui:Destroy() end
-for _, other in ipairs(Players:GetPlayers()) do
-	if other.Character then
-		for _, obj in ipairs(other.Character:GetChildren()) do
-			if obj:IsA("Highlight") then obj:Destroy() end
-		end
-	end
-end
+-- 不清別人角色上的 Highlight（可能是遊戲自己的）；自己的 ESP 池重跑時由新版接管
 local function makeLabel(parent, pos, size, text, textSize)
 	local l = Instance.new("TextLabel")
 	l.Position, l.Size, l.Text, l.TextSize = pos, size, text, textSize
@@ -291,7 +298,7 @@ local function makeLabel(parent, pos, size, text, textSize)
 end
 function UI.build()
 	for _, c in ipairs(guiConnections) do pcall(function() c:Disconnect() end) end
-	guiConnections, UI.rows, UI.lines = {}, {}, {}
+	guiConnections, UI.rows, UI.lines, UI.crossH, UI.crossV, UI.panel, UI.label = {}, {}, {}, nil, nil, nil, nil
 	if UI.gui then UI.gui:Destroy() end
 	if State.savedMouseBehavior then UserInputService.MouseBehavior = State.savedMouseBehavior end
 	if State.savedMouseIcon ~= nil then UserInputService.MouseIconEnabled = State.savedMouseIcon end
@@ -380,9 +387,8 @@ function FarModels.scan(now)
 		local root = myRoot()
 		if root then
 			for obj, data in pairs(farHidden) do
-				for _, part in ipairs(obj:GetDescendants()) do
-					if part:IsA("BasePart") and data.saved[part] == nil then
-						data.saved[part] = part.LocalTransparencyModifier
+				for part in pairs(data.saved) do
+					if part.Parent and part.LocalTransparencyModifier ~= 1 then
 						part.LocalTransparencyModifier = 1
 					end
 				end
@@ -527,6 +533,7 @@ end
 
 -- ===== Render: ESP + Lines =====
 local Render = {}
+local seenHl, seenLabel = {}, {}
 function Render.esp(list, now)
 	-- 實例池化重用（2026-12-30，查官方做法）：增刪 Highlight 會觸發幾何
 	-- 重建、可能卡頓，改屬性/Enabled 輕量；所以 Z 開關、敵人離開名單
@@ -534,7 +541,7 @@ function Render.esp(list, now)
 	-- 角色本身消失才在 cleanup 真的 Destroy 釋放。
 	-- highlights[char]={hl,kind}、espLabels[char]={bb,tl}：kind/TextLabel
 	-- 都快取，顏色沒變不重寫屬性、每幀不 FindFirstChildOfClass。
-	local seenHl, seenLabel = {}, {}
+	table.clear(seenHl); table.clear(seenLabel)
 	if State.box then
 		local updateText = now - Timers.espText > Config.intervals.text
 		if updateText then Timers.espText = now end
@@ -582,17 +589,6 @@ function Render.esp(list, now)
 	for char, entry in pairs(highlights) do
 		if not seenHl[char] and entry.hl.Enabled then entry.hl.Enabled = false end
 	end
-	-- Highlight 上限 255：池超過 100 先釋放已隱藏的，避免累積爆上限
-	local poolCount = 0
-	for _ in pairs(highlights) do poolCount += 1 end
-	if poolCount > 100 then
-		for char, entry in pairs(highlights) do
-			if poolCount <= 100 then break end
-			if not entry.hl.Enabled then
-				entry.hl:Destroy(); highlights[char] = nil; poolCount -= 1
-			end
-		end
-	end
 	for char, label in pairs(espLabels) do
 		if not seenLabel[char] and label.bb.Enabled then label.bb.Enabled = false end
 	end
@@ -634,18 +630,24 @@ local function stopFly()
 	if State.flyVel then State.flyVel:Destroy(); State.flyVel = nil end
 	if State.flyGyro then State.flyGyro:Destroy(); State.flyGyro = nil end
 end
-local noclipCache = {char = nil, parts = {}}
+local noclipCache = {char = nil, saved = {}}
 local function setNoclip(on)
 	local char = Player.Character
 	if not char then return end
-	if noclipCache.char ~= char then
-		noclipCache = {char = char, parts = {}}
+	if noclipCache.char ~= char then noclipCache = {char = char, saved = {}} end
+	if on then
 		for _, part in ipairs(char:GetDescendants()) do
-			if part:IsA("BasePart") then table.insert(noclipCache.parts, part) end
+			if part:IsA("BasePart") and noclipCache.saved[part] == nil then
+				noclipCache.saved[part] = part.CanCollide
+				part.CanCollide = false
+			end
 		end
-	end
-	for _, part in ipairs(noclipCache.parts) do
-		if part.Parent and part.CanCollide == on then part.CanCollide = not on end
+	else
+		-- 只還原我們改過的零件到原本狀態，不把原本不可碰撞的設回 true
+		for part, original in pairs(noclipCache.saved) do
+			if part.Parent then part.CanCollide = original end
+		end
+		noclipCache.saved = {}
 	end
 end
 local function updateFly(camera)
@@ -821,6 +823,18 @@ local function cleanup(now)
 	for char, label in pairs(espLabels) do
 		if not char.Parent or not label.bb.Parent then
 			label.bb:Destroy(); espLabels[char] = nil
+		end
+	end
+	-- 池上限保護：超過 100 先釋放已隱藏的（Highlight 上限 255）
+	for _, pool in ipairs({highlights, espLabels}) do
+		local count = 0
+		for _ in pairs(pool) do count += 1 end
+		if count > 100 then
+			for char, entry in pairs(pool) do
+				if count <= 100 then break end
+				local inst = entry.hl or entry.bb
+				if not inst.Enabled then inst:Destroy(); pool[char] = nil; count -= 1 end
+			end
 		end
 	end
 end
