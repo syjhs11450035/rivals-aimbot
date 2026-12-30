@@ -61,23 +61,41 @@ pcall(function() RunService:UnbindFromRenderStep("Aimbot") end)
 
 -- ===== Weapon =====
 local Weapon = {name = "", profile = {speed = 0, gravity = 0, interval = 0.12, part = "head"}, cache = {}}
+-- 武器大全（55 把，Season 4；間隔依 wiki 統計，投射物速度為估計）
 local WEAPON_PROFILES = {
-	{"grenade launcher", 120, 1, 0.8, "body"}, {"rpg", 150, 1, 1, "body"},
-	{"flare", 140, 1, 0.8, "body"}, {"exogun", 160, 0.5, 0.6, "body"},
-	{"bow", 200, 1, 0.8, "head"}, {"crossbow", 250, 0.7, 0.8, "head"},
-	{"slingshot", 180, 1, 0.5, "head"}, {"dagger", 220, 0.5, 0.4, "head"},
-	{"distortion", 140, 0.5, 0.7, "body"}, {"paintball", 200, 0.5, 0.1, "head"},
-	{"sniper", 0, 0, 1.5, "head"}, {"shotgun", 0, 0, 0.8, "body"},
-	{"revolver", 0, 0, 0.4, "head"}, {"spray", 0, 0, 0.08, "body"},
-	{"minigun", 0, 0, 0.06, "body"}, {"flamethrower", 0, 0, 0.05, "body"},
-	{"freeze", 0, 0, 0.1, "body"}, {"smg", 0, 0, 0.08, "head"},
-	{"uzi", 0, 0, 0.06, "body"}, {"assault", 0, 0, 0.1, "head"},
-	{"burst", 0, 0, 0.15, "head"}, {"energy", 0, 0, 0.1, "head"},
-	{"handgun", 0, 0, 0.18, "head"}, {"pistol", 0, 0, 0.2, "head"},
-	{"rifle", 0, 0, 0.12, "head"}, {"gun", 0, 0, 0.12, "head"},
-	{"katana", 0, 0, 999, "body"}, {"knife", 0, 0, 999, "body"},
-	{"scythe", 0, 0, 999, "body"}, {"axe", 0, 0, 999, "body"},
-	{"fist", 0, 0, 999, "body"},
+	-- Primary
+	{"assault rifle", 0, 0, 0.10, "head"}, {"bow", 200, 1, 0.25, "head"},
+	{"shotgun", 0, 0, 0.70, "body"}, {"burst rifle", 0, 0, 0.60, "head"},
+	{"rpg", 150, 1, 0.25, "body"}, {"wildcat", 0, 0, 0.06, "head"},
+	{"crossbow", 250, 0.7, 1.00, "head"}, {"gunblade", 0, 0, 0.75, "body"},
+	{"sniper", 0, 0, 1.50, "head"}, {"flamethrower", 0, 0, 0.05, "body"},
+	{"energy rifle", 0, 0, 0.30, "head"}, {"grenade launcher", 120, 1, 0.60, "body"},
+	{"minigun", 0, 0, 0.05, "body"}, {"paintball", 200, 0.5, 0.15, "head"},
+	{"permafrost", 0, 0, 0.15, "head"}, {"distortion", 140, 0.5, 0.70, "body"},
+	{"scepter", 120, 0.5, 0.50, "body"},
+	-- Secondary
+	{"handgun", 0, 0, 0.13, "head"}, {"flare", 140, 1, 0.25, "body"},
+	{"shorty", 0, 0, 0.12, "body"}, {"uzi", 0, 0, 0.07, "head"},
+	{"revolver", 0, 0, 0.40, "head"}, {"daggers", 220, 0.5, 0.60, "head"},
+	{"energy pistols", 0, 0, 0.03, "head"}, {"slingshot", 180, 1, 0.10, "head"},
+	{"spray", 0, 0, 0.08, "body"}, {"exogun", 160, 0.5, 0.60, "body"},
+	{"warper", 140, 0.5, 0.50, "body"}, {"glass cannon", 0, 0, 1.00, "head"},
+	-- Melee（不自動射）
+	{"fists", 0, 0, 999, "body"}, {"chainsaw", 0, 0, 999, "body"},
+	{"knife", 0, 0, 999, "body"}, {"katana", 0, 0, 999, "body"},
+	{"battle axe", 0, 0, 999, "body"}, {"scythe", 0, 0, 999, "body"},
+	{"spear", 0, 0, 999, "body"}, {"riot shield", 0, 0, 999, "body"},
+	{"trowel", 0, 0, 999, "body"}, {"maul", 0, 0, 999, "body"},
+	{"glast shard", 0, 0, 999, "body"},
+	-- Utility（不自動射）
+	{"grenade", 0, 0, 999, "body"}, {"smoke", 0, 0, 999, "body"},
+	{"flashbang", 0, 0, 999, "body"}, {"freeze ray", 0, 0, 999, "body"},
+	{"molotov", 0, 0, 999, "body"}, {"medkit", 0, 0, 999, "body"},
+	{"holodome", 0, 0, 999, "body"}, {"jump pad", 0, 0, 999, "body"},
+	{"satchel", 0, 0, 999, "body"}, {"subspace tripmine", 0, 0, 999, "body"},
+	{"war horn", 0, 0, 999, "body"}, {"warpstone", 0, 0, 999, "body"},
+	{"grappler", 0, 0, 999, "body"}, {"elixir", 0, 0, 999, "body"},
+	{"rng dice", 0, 0, 999, "body"},
 }
 local DEFAULT_PROFILE = Weapon.profile
 local ALT_AIM_WORDS = {"bow", "crossbow", "slingshot"}
@@ -709,7 +727,7 @@ local function resetAll()
 	if State.savedMouseIcon ~= nil then UserInputService.MouseIconEnabled = State.savedMouseIcon end
 end
 -- F 快速近戰：卡塔納/刀/鐮刀/斧/拳歸納一類，自動拿出來揮，再按切回原武器
-local MELEE_WORDS = {"katana", "knife", "scythe", "axe", "fist", "melee", "sword"}
+local MELEE_WORDS = {"katana", "knife", "scythe", "battle axe", "fists", "chainsaw", "spear", "riot shield", "trowel", "maul", "glast shard"}
 local function findMeleeTool()
 	local char = Player.Character
 	local backpack = Player:FindFirstChildOfClass("Backpack")
@@ -916,6 +934,41 @@ table.insert(connections, Player.CharacterAdded:Connect(function()
 		if State.noclip then setNoclip(true) end
 	end)
 end))
+-- 解鎖所有武器（本地嘗試）：武器擁有權在伺服器，本地只能改 UI 標記/複製模板，
+-- 不保證能真的開火造成傷害；噴火器正式解鎖 400 Keys。
+local ALL_WEAPONS = {"Assault Rifle","Bow","Shotgun","Burst Rifle","RPG","Wildcat","Crossbow","Gunblade","Sniper","Flamethrower","Energy Rifle","Grenade Launcher","Minigun","Paintball Gun","Permafrost","Distortion","Scepter","Handgun","Flare Gun","Shorty","Uzi","Revolver","Daggers","Energy Pistols","Slingshot","Spray","Exogun","Warper","Glass Cannon","Fists","Chainsaw","Knife","Katana","Battle Axe","Scythe","Spear","Riot Shield","Trowel","Maul","Glast Shard","Grenade","Smoke Grenade","Flashbang","Freeze Ray","Molotov","Medkit","Holodome","Jump Pad","Satchel","Subspace Tripmine","War Horn","Warpstone","Grappler","Elixir","RNG Dice"}
+local function unlockAllWeapons()
+	local wanted = {}
+	for _, name in ipairs(ALL_WEAPONS) do wanted[string.lower(name)] = name end
+	local backpack = Player:FindFirstChildOfClass("Backpack")
+	local have = {}
+	if backpack then
+		for _, tool in ipairs(backpack:GetChildren()) do have[string.lower(tool.Name)] = true end
+	end
+	local cloned = 0
+	for _, container in ipairs({game:GetService("ReplicatedStorage"), Player:FindFirstChild("PlayerGui")}) do
+		if container then
+			for _, obj in ipairs(container:GetDescendants()) do
+				if obj:IsA("Tool") and wanted[string.lower(obj.Name)]
+					and not have[string.lower(obj.Name)] and backpack then
+					local copy = obj:Clone()
+					copy.Parent = backpack
+					have[string.lower(obj.Name)] = true
+					cloned += 1
+				end
+				-- UI 擁有標記：把 Owned/Unlocked 屬性打開（只影響自己畫面）
+				for attr in pairs(obj:GetAttributes()) do
+					local a = string.lower(attr)
+					if a == "owned" or a == "unlocked" then obj:SetAttribute(attr, true) end
+				end
+			end
+		end
+	end
+	warn("[Rivals] 解鎖嘗試完成，本地複製 " .. cloned .. " 把（伺服器擁有權無法本地改）")
+	return cloned
+end
+
+task.defer(unlockAllWeapons)
 UI.build()
 RunService:BindToRenderStep("Aimbot", Enum.RenderPriority.Camera.Value + 1, function(deltaTime)
 	if os.clock() < errorState.backoffUntil then return end -- 同錯誤連續失敗先退避，不每幀重跑
