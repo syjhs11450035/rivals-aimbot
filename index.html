@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rivals Aimbot — 開源免費</title>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded" rel="stylesheet">
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,"Noto Sans TC",sans-serif;background:linear-gradient(160deg,#0b1220,#12294d);color:#eaf2ff;min-height:100vh}
+main{max-width:760px;margin:0 auto;padding:48px 20px 64px}
+h1{font-size:40px;margin:0 0 8px}.sub{color:#9db8dd;margin:0 0 28px;line-height:1.7}
+.card{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:20px 22px;margin:16px 0;backdrop-filter:blur(8px)}
+code{background:rgba(0,0,0,.45);padding:2px 7px;border-radius:6px;color:#8fd0ff}
+pre{background:rgba(0,0,0,.5);border-radius:12px;padding:14px;overflow-x:auto;color:#8fd0ff;font-size:13px}
+table{border-collapse:collapse;width:100%}td{padding:7px 8px;border-bottom:1px solid rgba(255,255,255,.08)}
+td:first-child{width:64px;font-weight:700;color:#8fd0ff}
+a{color:#8fd0ff}button{background:#2f7bff;color:#fff;border:0;border-radius:10px;padding:9px 16px;font-size:15px;cursor:pointer}
+.dot{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:6px}
+footer{color:#7d97bd;font-size:13px;margin-top:28px;line-height:1.8}
+</style>
+</head>
+<body><main>
+<h1>🎯 Rivals Aimbot</h1>
+<p class="sub">私人伺服器 1V20 被二十個人圍獵、重生就死、被說 too lol 叫我開 fly——所以有了這支。開源免費，CC BY-NC-ND 4.0（可分享、不可改編、不可販售）。</p>
+
+<div class="card"><h2>一鍵載入</h2>
+<pre id="loader">loadstring(game:HttpGet("https://raw.githubusercontent.com/syjhs11450035/rivals-aimbot/main/aimbot.lua"))()</pre>
+<button onclick="navigator.clipboard.writeText(document.getElementById('loader').textContent);this.textContent='已複製'">複製</button></div>
+
+<div class="card"><h2>按鍵</h2><table>
+<tr><td>Q</td><td>自動射擊（按住 E 才射，開鏡 0.5 秒後）</td></tr>
+<tr><td>E</td><td>按住瞄準，放開停</td></tr>
+<tr><td>Z</td><td>透視：紅黃綠敵人、藍色隊友、名字/血量/距離</td></tr>
+<tr><td>X</td><td>畫線，紫色準心 = 原本瞄的地方</td></tr>
+<tr><td>V</td><td>Fly（WASD、Space 上、Ctrl 下）</td></tr>
+<tr><td>B</td><td>穿牆</td></tr>
+<tr><td>U</td><td>遠模型藏/載入（預設開）</td></tr>
+<tr><td>P</td><td>設定面板</td></tr>
+<tr><td>N</td><td>緊急隱藏全部，再按恢復</td></tr>
+<tr><td>.</td><td>重置全部</td></tr>
+</table></div>
+
+<div class="card"><h2>顏色</h2>
+<p><span class="dot" style="background:#ff3c3c"></span>紅：他看得見你<br>
+<span class="dot" style="background:#ffdc00"></span>黃：移動約 20 步看得見你<br>
+<span class="dot" style="background:#3cdc50"></span>綠：看不見你<br>
+<span class="dot" style="background:#3c78ff"></span>藍：隊友</p></div>
+
+<footer>
+<a href="https://github.com/syjhs11450035/rivals-aimbot">GitHub 倉庫</a> ·
+<a href="https://github.com/syjhs11450035/rivals-aimbot/issues">有問題提出 Issue</a> ·
+<a href="https://github.com/syjhs11450035/rivals-aimbot/blob/main/%E6%8F%90%E7%A4%BA%E8%A9%9E.md">提示詞.md</a><br>
+CC BY-NC-ND 4.0 © 2026 syjhs11450035
+</footer>
+</main></body></html>
