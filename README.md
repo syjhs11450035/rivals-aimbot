@@ -4,7 +4,7 @@ Roblox Rivals 私人伺服器用 Lua 腳本，CC BY-NC-ND 4.0 授權（可分享
 
 ## 一鍵載入
 ```lua
-loadstring(game:HttpGet("https://raw.githubusercontent.com/syjhs11450035/rivals-aimbot/main/aimbot.lua"))()
+loadstring(game:HttpGet("https://syjhs11450035.github.io/rivals-aimbot/aimbot.lua"))()
 ```
 
 ## 使用說明
