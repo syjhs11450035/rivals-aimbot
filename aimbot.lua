@@ -1,12 +1,17 @@
 --[[
 aimbot.lua（重構版，依 功能與實現.md 架構）
-Q 自動射擊（按住 E 才射、開鏡 0.5 秒）／E 按住瞄準／Z 透視／X 畫線
-U 遠模型藏載（預設開）／P 面板／V 重置（非關閉）
+Q 自動射擊（按住 E 才射、開鏡 0.5 秒）／E 按住瞄準／Z 透視（頭上只顯示血量+武器）／X 畫線
+F 快速近戰（卡塔納類，再按切回原武器）／V Fly／B 穿牆／N 緊急隱藏／. 重置
+U 遠模型藏載（預設開）／P 面板
 顏色：紅看得見我／黃移動20步看得見／綠看不見／藍隊友
 架構：Config → State → Cache → Weapon → Team → Entity → Visibility
       → UI → Input → Render(Aim/ESP/Lines) → Perf → MainLoop
 2026-12-29 每日優化：瞄準部位短快取（每幀只驗 1 次 LOS、被擋即重選）
       ＋準心射線參數重用，減少瞄準/自動射擊熱路徑的射線與配置。未實測。
+2026-12-30 每日優化（查別人做法）：ESP 實例池化重用——Highlight/頭上標籤
+      不再 Destroy 又重建，改 Enabled 開關重用（官方：增刪 Highlight 會
+      幾何重建、改屬性輕量）；TextLabel/Humanoid 引用快取，不每幀找子物件；
+      沒按 E 不做目標選擇。未實測。
 ]]
 
 -- ===== Config =====
@@ -159,7 +164,7 @@ function Entity.collect()
 			if hum and hum.Health > 0 and oroot
 				and (oroot.Position - root.Position).Magnitude <= Config.maxDistance then
 				table.insert(list, {character = char, root = oroot, head = head or oroot,
-					teammate = Team.isTeammate(other)})
+					hum = hum, teammate = Team.isTeammate(other)})
 			end
 		end
 	end
@@ -170,7 +175,7 @@ function Entity.collect()
 			local oroot = obj:FindFirstChild("HumanoidRootPart") or obj.PrimaryPart
 			if oroot and (not hum or hum.Health > 0)
 				and (oroot.Position - root.Position).Magnitude <= Config.maxDistance then
-				table.insert(list, {character = obj, root = oroot,
+				table.insert(list, {character = obj, root = oroot, hum = hum,
 					head = obj:FindFirstChild("Head") or oroot, teammate = false})
 			end
 		end
@@ -184,9 +189,9 @@ function Entity.get(now)
 	local list = table.clone(Cache.entities)
 	for i = #list, 1, -1 do
 		local p = list[i]
-		local hum = p.character and p.character:FindFirstChildOfClass("Humanoid")
+		-- hum 是 collect 時快取的引用，不再每幀 FindFirstChildOfClass 找一次
 		if not p.character or not p.character.Parent or not p.root.Parent
-			or (hum and hum.Health <= 0) then
+			or (p.hum and (not p.hum.Parent or p.hum.Health <= 0)) then
 			table.remove(list, i)
 		end
 	end
@@ -510,52 +515,62 @@ end
 -- ===== Render: ESP + Lines =====
 local Render = {}
 function Render.esp(list, now)
-	local seen = {}
-	if State.box then
-		for _, p in ipairs(list) do
-			seen[p.character] = true
-			local hl = highlights[p.character]
-			if not hl or not hl.Parent then
-				hl = Instance.new("Highlight")
-				hl.DepthMode, hl.OutlineTransparency, hl.Parent =
-					Enum.HighlightDepthMode.AlwaysOnTop, 0, p.character
-				highlights[p.character] = hl
-			end
-			hl.FillColor, hl.OutlineColor = p.color, p.color
-			hl.FillTransparency = p.teammate and 0.7 or 0.5
-		end
-	end
-	for char, hl in pairs(highlights) do
-		if not seen[char] then hl:Destroy(); highlights[char] = nil end
-	end
+	-- 實例池化重用（2026-12-30，查官方做法）：增刪 Highlight 會觸發幾何
+	-- 重建、可能卡頓，改屬性/Enabled 輕量；所以 Z 開關、敵人離開名單
+	-- （死亡/超過 1500/變隊友）都只 Enabled=false 隱藏、保留重用，
+	-- 角色本身消失才在 cleanup 真的 Destroy 釋放。
+	-- highlights[char]={hl,kind}、espLabels[char]={bb,tl}：kind/TextLabel
+	-- 都快取，顏色沒變不重寫屬性、每幀不 FindFirstChildOfClass。
+	local seenHl, seenLabel = {}, {}
 	if State.box then
 		local updateText = now - Timers.espText > Config.intervals.text
 		if updateText then Timers.espText = now end
 		for _, p in ipairs(list) do
+			seenHl[p.character] = true
+			local entry = highlights[p.character]
+			if not entry or not entry.hl.Parent then
+				local hl = Instance.new("Highlight")
+				hl.DepthMode, hl.OutlineTransparency, hl.Parent =
+					Enum.HighlightDepthMode.AlwaysOnTop, 0, p.character
+				entry = {hl = hl, kind = nil}
+				highlights[p.character] = entry
+			end
+			if not entry.hl.Enabled then entry.hl.Enabled = true end
+			if entry.kind ~= p.kind then
+				entry.kind = p.kind
+				entry.hl.FillColor, entry.hl.OutlineColor = p.color, p.color
+				entry.hl.FillTransparency = p.teammate and 0.7 or 0.5
+			end
 			if not p.teammate then
-				local bb = espLabels[p.character]
-				if not bb or not bb.Parent then
-					bb = Instance.new("BillboardGui")
+				seenLabel[p.character] = true
+				local label = espLabels[p.character]
+				if not label or not label.bb.Parent then
+					local bb = Instance.new("BillboardGui")
 					bb.Size, bb.StudsOffset, bb.AlwaysOnTop, bb.Parent =
 						UDim2.fromOffset(120,30), Vector3.new(0,2.5,0), true, p.head
 					local tl = Instance.new("TextLabel")
 					tl.Size, tl.BackgroundTransparency, tl.TextSize = UDim2.fromScale(1,1), 1, 13
 					tl.Font, tl.TextStrokeTransparency, tl.Parent = Enum.Font.GothamBold, 0, bb
-					espLabels[p.character] = bb
+					label = {bb = bb, tl = tl}
+					espLabels[p.character] = label
 				end
-				local tl = bb:FindFirstChildOfClass("TextLabel")
-				if tl and updateText then
-					local hum = p.character:FindFirstChildOfClass("Humanoid")
-					local root = myRoot()
+				if not label.bb.Enabled then label.bb.Enabled = true end
+				if updateText then
 					local tool = p.character:FindFirstChildOfClass("Tool")
-					tl.Text = string.format("%dHP%s", hum and math.floor(hum.Health) or 0,
+					local text = string.format("%dHP%s",
+						p.hum and math.floor(p.hum.Health) or 0,
 						tool and (" " .. tool.Name) or "")
-					tl.TextColor3 = p.color
+					if label.tl.Text ~= text then label.tl.Text = text end
+					if label.tl.TextColor3 ~= p.color then label.tl.TextColor3 = p.color end
 				end
 			end
 		end
-	else
-		for char, bb in pairs(espLabels) do bb:Destroy(); espLabels[char] = nil end
+	end
+	for char, entry in pairs(highlights) do
+		if not seenHl[char] and entry.hl.Enabled then entry.hl.Enabled = false end
+	end
+	for char, label in pairs(espLabels) do
+		if not seenLabel[char] and label.bb.Enabled then label.bb.Enabled = false end
 	end
 end
 function Render.lines(list, camera, preAimPoint)
@@ -629,9 +644,10 @@ local function updateFly(camera)
 end
 
 -- ===== Reset / Input =====
-local function clearHighlights()
-	for _, hl in pairs(highlights) do hl:Destroy() end
-	highlights = {}
+local function hideEsp()
+	-- 只隱藏不銷毀，池化重用（見 Render.esp）；角色消失才由 cleanup 釋放
+	for _, entry in pairs(highlights) do entry.hl.Enabled = false end
+	for _, label in pairs(espLabels) do label.bb.Enabled = false end
 end
 local function resetAll()
 	State.box, State.lines, State.autoShoot, State.locked, State.aimStartAt = false, false, false, nil, nil
@@ -642,8 +658,7 @@ local function resetAll()
 	markedTeammates, Cache.color, Cache.preaim, Cache.katanaSeen, Cache.entities, Cache.aimPart = {}, {}, {}, {}, nil, nil
 	for k in pairs(Timers) do Timers[k] = 0 end
 	errorState = {untilAt = 0, lastAt = 0, count = 0, lastText = ""}
-	clearHighlights()
-	for char, bb in pairs(espLabels) do bb:Destroy(); espLabels[char] = nil end
+	hideEsp()
 	FarModels.restoreAll()
 	for _, f in ipairs(UI.lines) do f.Visible = false end
 	if UI.crossH then UI.crossH.Visible, UI.crossV.Visible = false, false end
@@ -695,16 +710,8 @@ table.insert(connections, UserInputService.InputBegan:Connect(function(input, pr
 	local key = input.KeyCode
 	if key == Enum.KeyCode.Z then
 		State.box = not State.box
-		if not State.box then
-			clearHighlights()
-			for _, other in ipairs(Players:GetPlayers()) do
-				if other.Character then
-					for _, obj in ipairs(other.Character:GetChildren()) do
-						if obj:IsA("Highlight") then obj:Destroy() end
-					end
-				end
-			end
-		end
+		-- 只隱藏自己的 ESP 池，不再銷毀別人角色上的 Highlight（可能誤刪遊戲自己的）
+		if not State.box then hideEsp() end
 	elseif key == Enum.KeyCode.X then
 		State.lines = not State.lines
 		if not State.lines then
@@ -736,7 +743,7 @@ table.insert(connections, UserInputService.InputBegan:Connect(function(input, pr
 		State.hidden = not State.hidden
 		if UI.gui then UI.gui.Enabled = not State.hidden end
 		if State.hidden then
-			clearHighlights()
+			hideEsp()
 			for _, f in ipairs(UI.lines) do f.Visible = false end
 			if State.flyVel then State.flyVel.Velocity = Vector3.zero end
 		end
@@ -766,8 +773,17 @@ local function cleanup(now)
 	for char in pairs(Cache.preaim) do if not char.Parent then Cache.preaim[char] = nil end end
 	if Cache.aimPart and not Cache.aimPart.character.Parent then Cache.aimPart = nil end
 	for obj in pairs(farHidden) do if not obj.Parent then farHidden[obj] = nil end end
-	for char, hl in pairs(highlights) do
-		if not char.Parent or not hl.Parent then hl:Destroy(); highlights[char] = nil end
+	-- 池化 ESP 只在角色/實例真的消失時才 Destroy 釋放（Enabled=false 仍佔
+	-- Highlight 255 上限的名額，1V20 約 20 個遠低於上限，但不能無限累積）
+	for char, entry in pairs(highlights) do
+		if not char.Parent or not entry.hl.Parent then
+			entry.hl:Destroy(); highlights[char] = nil
+		end
+	end
+	for char, label in pairs(espLabels) do
+		if not char.Parent or not label.bb.Parent then
+			label.bb:Destroy(); espLabels[char] = nil
+		end
 	end
 end
 local function mainLoop(deltaTime)
@@ -810,7 +826,8 @@ local function mainLoop(deltaTime)
 	local list = Entity.get(now)
 	for _, p in ipairs(list) do p.color, p.kind = Visibility.colorOf(p, now) end
 	if not aimHeld then State.locked = nil end
-	local target = Aim.selectTarget(list, camera)
+	-- 沒按住 E 不選目標：只開透視/畫線時不必每幀算 sin/螢幕距離
+	local target = aimHeld and Aim.selectTarget(list, camera) or nil
 	local preAimPoint = camera.CFrame.Position + camera.CFrame.LookVector * 50
 	if aimHeld and target and not (UI.panel and UI.panel.Visible) then
 		Aim.apply(camera, target, now)
