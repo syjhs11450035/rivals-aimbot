@@ -44,7 +44,7 @@ local State = {
 }
 local Timers = {entity = 0, team = 0, farScan = 0, cleanup = 0, quality = 0,
 	label = 0, idleLabel = 0, espText = 0, rebuild = 0, noclip = 0}
-local Cache = {entities = nil, color = {}, preaim = {}, katanaSeen = {}, aimPart = nil}
+local Cache = {entities = nil, color = {}, preaim = {}, katanaSeen = {}, katanaCd = {}, aimPart = nil}
 local markedTeammates = {}
 local highlights, espLabels, farHidden = {}, {}, {}
 local errorState = {untilAt = 0, lastAt = 0, count = 0, lastText = "", backoffUntil = 0, sameCount = 0}
@@ -490,10 +490,10 @@ local function katanaDeflecting(target)
 	if animator then
 		for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
 			local name = string.lower(track.Animation and track.Animation.Name or "")
-			if string.find(name, "deflect") or string.find(name, "block") then return true end
+			if string.find(name, "deflect") or string.find(name, "block") then Cache.katanaCd[target.character] = os.clock(); return true end
 		end
 	end
-	if target.character:GetAttribute("Deflecting") or tool:GetAttribute("Deflecting") then return true end
+	if target.character:GetAttribute("Deflecting") or tool:GetAttribute("Deflecting") then Cache.katanaCd[target.character] = os.clock(); return true end
 	local now = os.clock()
 	Cache.katanaSeen[target.character] = Cache.katanaSeen[target.character] or now
 	return now - Cache.katanaSeen[target.character] < 1
@@ -604,9 +604,12 @@ function Render.esp(list, now)
 				if not label.bb.Enabled then label.bb.Enabled = true end
 				if updateText then
 					local tool = p.character:FindFirstChildOfClass("Tool")
-					local text = string.format("%dHP%s",
+					local cd = Cache.katanaCd[p.character]
+					local cdText = cd and (4 - (now - cd)) > 0
+						and string.format(" 刀CD%.1f", 4 - (now - cd)) or ""
+					local text = string.format("%dHP%s%s",
 						p.hum and math.floor(p.hum.Health) or 0,
-						tool and (" " .. tool.Name) or "")
+						tool and (" " .. tool.Name) or "", cdText)
 					if label.tl.Text ~= text then label.tl.Text = text end
 					if label.tl.TextColor3 ~= p.color then label.tl.TextColor3 = p.color end
 				end
@@ -865,6 +868,35 @@ local function cleanup(now)
 		end
 	end
 end
+-- 自動換彈/切槍：彈藥屬性讀得到才動作（名稱各武器可能不同，逐一試）
+local lastReloadAt = 0
+local function autoReload(now)
+	if now - lastReloadAt < 1 then return end
+	local char = Player.Character
+	local tool = char and char:FindFirstChildOfClass("Tool")
+	if not tool or Weapon.profile.interval >= 999 then return end
+	local ammo = tool:GetAttribute("Ammo") or tool:GetAttribute("AmmoCount")
+		or tool:GetAttribute("CurrentAmmo") or tool:GetAttribute("Magazine")
+	if type(ammo) ~= "number" then return end
+	if ammo <= 0 then
+		-- 空彈先切副武器（背包第一把非近戰），沒有才換彈
+		local backpack = Player:FindFirstChildOfClass("Backpack")
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		if backpack and hum then
+			for _, other in ipairs(backpack:GetChildren()) do
+				if other:IsA("Tool") then hum:EquipTool(other); lastReloadAt = now; return end
+			end
+		end
+	end
+	if ammo <= 3 then
+		lastReloadAt = now
+		VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.R, false, game)
+		task.delay(0.05, function()
+			VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.R, false, game)
+		end)
+	end
+end
+
 local function mainLoop(deltaTime)
 	if _G.AimbotRunId ~= myRunId then return end
 	local now = os.clock()
@@ -880,6 +912,7 @@ local function mainLoop(deltaTime)
 	cleanup(now)
 	FarModels.scan(now)
 	Weapon.update()
+	autoReload(now)
 	local aimHeld = UserInputService:IsKeyDown(Weapon.altAim() and Enum.KeyCode.U or Enum.KeyCode.E)
 	if aimHeld and not State.aimStartAt then State.aimStartAt = now
 	elseif not aimHeld then State.aimStartAt = nil end
