@@ -32,7 +32,7 @@ local Player = Players.LocalPlayer
 
 local State = {
 	box = false, lines = false, autoShoot = false, farModels = true,
-	fly = false, noclip = false, hidden = false, flyVel = nil, flyGyro = nil,
+	fly = false, noclip = false, hidden = false, flyVel = nil, flyGyro = nil, prevTool = nil,
 	locked = nil, aimStartAt = nil, lastShot = 0,
 	quality = 0, frameAvg = 1 / 30, bfsStep = 10,
 	savedMouseBehavior = nil, savedMouseIcon = nil,
@@ -651,6 +651,43 @@ local function resetAll()
 	UserInputService.MouseBehavior = State.savedMouseBehavior or Enum.MouseBehavior.LockCenter
 	if State.savedMouseIcon ~= nil then UserInputService.MouseIconEnabled = State.savedMouseIcon end
 end
+-- F 快速近戰：卡塔納/刀/鐮刀/斧/拳歸納一類，自動拿出來揮，再按切回原武器
+local MELEE_WORDS = {"katana", "knife", "scythe", "axe", "fist", "melee", "sword"}
+local function findMeleeTool()
+	local char = Player.Character
+	local backpack = Player:FindFirstChildOfClass("Backpack")
+	for _, container in ipairs({char, backpack}) do
+		if container then
+			for _, tool in ipairs(container:GetChildren()) do
+				if tool:IsA("Tool") then
+					local name = string.lower(tool.Name)
+					for _, word in ipairs(MELEE_WORDS) do
+						if string.find(name, word, 1, true) then return tool end
+					end
+				end
+			end
+		end
+	end
+	return nil
+end
+local function quickMelee()
+	local char = Player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not hum then return end
+	local current = char:FindFirstChildOfClass("Tool")
+	local melee = findMeleeTool()
+	if not melee then return end
+	if current == melee then
+		if State.prevTool and State.prevTool.Parent then hum:EquipTool(State.prevTool) end
+		return
+	end
+	State.prevTool = current
+	hum:EquipTool(melee)
+	task.delay(0.05, function()
+		if melee.Parent == char then melee:Activate() end
+	end)
+end
+
 table.insert(connections, Players.PlayerAdded:Connect(function() Cache.entities = nil end))
 table.insert(connections, Players.PlayerRemoving:Connect(function() Cache.entities = nil end))
 table.insert(connections, UserInputService.InputBegan:Connect(function(input, processed)
@@ -703,6 +740,8 @@ table.insert(connections, UserInputService.InputBegan:Connect(function(input, pr
 			for _, f in ipairs(UI.lines) do f.Visible = false end
 			if State.flyVel then State.flyVel.Velocity = Vector3.zero end
 		end
+	elseif key == Enum.KeyCode.F then
+		quickMelee()
 	elseif key == Enum.KeyCode.Period then
 		resetAll()
 	end
