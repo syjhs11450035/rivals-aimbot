@@ -1,6 +1,6 @@
 --[[
 aimbot.lua（重構版，依 功能與實現.md 架構）
-Q 自動射擊（按住 E 才射、開鏡 0.5 秒）／E 按住瞄準／Z 透視（頭上只顯示血量+武器）／X 畫線
+Q 自動射擊（按住 E 才射、開鏡 0.3 秒）／E 按住瞄準／Z 透視（頭上只顯示血量+武器）／X 畫線
 F 快速近戰（卡塔納類，再按切回原武器）／V Fly／B 穿牆／N 緊急隱藏／. 重置
 U 遠模型藏載（預設開）／P 面板
 顏色：紅看得見我／黃移動20步看得見／綠看不見／藍隊友
@@ -18,7 +18,7 @@ U 遠模型藏載（預設開）／P 面板
 local Config = {
 	maxDistance = 1500,
 	preaimSteps = 20,
-	scopeTime = 0.5,
+	scopeTime = 0.3,
 	intervals = {entity = 0.25, color = 0.1, preaim = 0.5, farScan = 5, text = 0.25, cleanup = 5},
 	colors = {
 		red = Color3.fromRGB(255, 60, 60),
@@ -80,6 +80,13 @@ local WEAPON_PROFILES = {
 	{"fist", 0, 0, 999, "body"},
 }
 local DEFAULT_PROFILE = Weapon.profile
+local ALT_AIM_WORDS = {"bow", "crossbow", "slingshot"}
+function Weapon.altAim()
+	for _, w in ipairs(ALT_AIM_WORDS) do
+		if string.find(Weapon.name, w, 1, true) then return true end
+	end
+	return false
+end
 function Weapon.update()
 	local tool = Player.Character and Player.Character:FindFirstChildOfClass("Tool")
 	local name = tool and string.lower(tool.Name) or ""
@@ -753,7 +760,7 @@ table.insert(connections, UserInputService.InputBegan:Connect(function(input, pr
 			for _, f in ipairs(UI.lines) do f.Visible = false end
 			if UI.crossH then UI.crossH.Visible, UI.crossV.Visible = false, false end
 		end
-	elseif key == Enum.KeyCode.U then
+	elseif key == Enum.KeyCode.U and not Weapon.altAim() then
 		State.farModels = not State.farModels
 	elseif key == Enum.KeyCode.Q then
 		State.autoShoot = not State.autoShoot
@@ -855,7 +862,7 @@ local function mainLoop(deltaTime)
 	cleanup(now)
 	FarModels.scan(now)
 	Weapon.update()
-	local aimHeld = UserInputService:IsKeyDown(Enum.KeyCode.E)
+	local aimHeld = UserInputService:IsKeyDown(Weapon.altAim() and Enum.KeyCode.U or Enum.KeyCode.E)
 	if aimHeld and not State.aimStartAt then State.aimStartAt = now
 	elseif not aimHeld then State.aimStartAt = nil end
 	if UI.panel and UI.panel.Visible then
