@@ -37,7 +37,7 @@ local Player = Players.LocalPlayer
 
 local State = {
 	box = false, lines = false, autoShoot = false, farModels = true,
-	fly = false, noclip = false, hidden = false, flyVel = nil, flyGyro = nil, prevTool = nil,
+	fly = false, noclip = false, hidden = false, flyVel = nil, flyGyro = nil, prevTool = nil, aimRange = 1,
 	locked = nil, aimStartAt = nil, lastShot = 0,
 	quality = 0, frameAvg = 1 / 30, bfsStep = 10,
 	savedMouseBehavior = nil, savedMouseIcon = nil,
@@ -349,7 +349,7 @@ function UI.statusText(aimHeld)
 	local function tf(v) return v and "T" or "F" end
 	return string.format("自動射擊:%s 自動瞄準:%s 透視:%s 畫線:%s Fly:%s 穿牆:%s [A%d]",
 		tf(State.autoShoot), tf(aimHeld), tf(State.box), tf(State.lines),
-		tf(State.fly), tf(State.noclip), State.quality)
+		tf(State.fly), tf(State.noclip), State.quality) .. " Yx" .. State.aimRange
 end
 function UI.line(i)
 	if not UI.lines[i] or not UI.lines[i].Parent then
@@ -493,7 +493,7 @@ function Aim.selectTarget(list, camera)
 				local sinA = math.sqrt(1 - cosA * cosA)
 				local pos, onScreen = camera:WorldToViewportPoint(p.head.Position)
 				local screenDist = (Vector2.new(pos.X, pos.Y) - camera.ViewportSize / 2).Magnitude
-				local autoSin = math.clamp(50 / math.max(dist, 1), 0.25, 1)
+				local autoSin = math.clamp(50 / math.max(dist, 1), 0.25, 1) * State.aimRange
 				if cosA > 0 and sinA <= autoSin and onScreen
 					and (rank < bestRank or rank == bestRank and screenDist < bestScreen) then
 					target, bestRank, bestScreen = p, rank, screenDist
@@ -778,6 +778,9 @@ table.insert(connections, UserInputService.InputBegan:Connect(function(input, pr
 			for _, f in ipairs(UI.lines) do f.Visible = false end
 			if State.flyVel then State.flyVel.Velocity = Vector3.zero end
 		end
+	elseif key == Enum.KeyCode.Y then
+		-- Y 循環自瞄範圍倍率：0.5 → 1 → 1.5 → 2 → 0.5
+		State.aimRange = State.aimRange >= 2 and 0.5 or State.aimRange + 0.5
 	elseif key == Enum.KeyCode.F then
 		quickMelee()
 	elseif key == Enum.KeyCode.Period then
