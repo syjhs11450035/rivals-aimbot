@@ -43,7 +43,7 @@ local State = {
 	savedMouseBehavior = nil, savedMouseIcon = nil,
 }
 local Timers = {entity = 0, team = 0, farScan = 0, cleanup = 0, quality = 0,
-	label = 0, idleLabel = 0, espText = 0, rebuild = 0}
+	label = 0, idleLabel = 0, espText = 0, rebuild = 0, noclip = 0}
 local Cache = {entities = nil, color = {}, preaim = {}, katanaSeen = {}, aimPart = nil}
 local markedTeammates = {}
 local highlights, espLabels, farHidden = {}, {}, {}
@@ -149,12 +149,16 @@ local Entity = {}
 local function myRoot()
 	return Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
 end
+local headCache = {char = nil, head = nil, root = nil}
 local function myHeadPos()
 	local char = Player.Character
-	local head = char and char:FindFirstChild("Head")
-	if head then return head.Position end
-	local root = myRoot()
-	return root and root.Position or nil
+	if headCache.char ~= char then
+		headCache = {char = char,
+			head = char and char:FindFirstChild("Head"),
+			root = char and char:FindFirstChild("HumanoidRootPart")}
+	end
+	if headCache.head and headCache.head.Parent then return headCache.head.Position end
+	return headCache.root and headCache.root.Parent and headCache.root.Position or nil
 end
 function Entity.collect()
 	local list, root = {}, myRoot()
@@ -213,13 +217,18 @@ local function losToMe(target, fromPos)
 		and {target.character, Player.Character} or {target.character}
 	return workspace:Raycast(fromPos, myPos - fromPos, rayParams) == nil
 end
+local dirsCache = {}
 local function bfsPreaim(target, now)
 	local cached = Cache.preaim[target.character]
 	local ttl = State.quality == 2 and 1 or Config.intervals.preaim
 	if cached and now - cached.time < ttl then return cached.result end
 	local start, step = target.head.Position, State.bfsStep
 	local queue, head, visited, result = {{pos = start, dist = 0}}, 1, {["0,0"] = true}, false
-	local dirs = {Vector3.new(step,0,0), Vector3.new(-step,0,0), Vector3.new(0,0,step), Vector3.new(0,0,-step)}
+	local dirs = dirsCache[step]
+	if not dirs then
+		dirs = {Vector3.new(step,0,0), Vector3.new(-step,0,0), Vector3.new(0,0,step), Vector3.new(0,0,-step)}
+		dirsCache[step] = dirs
+	end
 	rayParams.FilterDescendantsInstances = Player.Character
 		and {target.character, Player.Character} or {target.character}
 	while head <= #queue and not result do
@@ -625,11 +634,18 @@ local function stopFly()
 	if State.flyVel then State.flyVel:Destroy(); State.flyVel = nil end
 	if State.flyGyro then State.flyGyro:Destroy(); State.flyGyro = nil end
 end
+local noclipCache = {char = nil, parts = {}}
 local function setNoclip(on)
 	local char = Player.Character
 	if not char then return end
-	for _, part in ipairs(char:GetDescendants()) do
-		if part:IsA("BasePart") then part.CanCollide = not on end
+	if noclipCache.char ~= char then
+		noclipCache = {char = char, parts = {}}
+		for _, part in ipairs(char:GetDescendants()) do
+			if part:IsA("BasePart") then table.insert(noclipCache.parts, part) end
+		end
+	end
+	for _, part in ipairs(noclipCache.parts) do
+		if part.Parent and part.CanCollide == on then part.CanCollide = not on end
 	end
 end
 local function updateFly(camera)
@@ -828,7 +844,7 @@ local function mainLoop(deltaTime)
 			Enum.MouseBehavior.Default, true
 	end
 	if State.fly then updateFly(camera) end
-	if State.noclip then setNoclip(true) end
+	if State.noclip and now - Timers.noclip > 0.5 then Timers.noclip = now; setNoclip(true) end
 	local anyOn = State.box or State.lines or aimHeld or State.autoShoot
 	if anyOn then
 		local interval = next(markedTeammates) ~= nil and 30 or 5
@@ -856,10 +872,10 @@ local function mainLoop(deltaTime)
 			if item.label.Parent then item.label.Text = item.getText() end
 		end
 	end
-	local text = UI.statusText(aimHeld)
-	if UI.label.Text ~= text and now - Timers.label > Config.intervals.text
-		and now > errorState.untilAt then
-		Timers.label, UI.label.Text = now, text
+	if now - Timers.label > Config.intervals.text and now > errorState.untilAt then
+		Timers.label = now
+		local text = UI.statusText(aimHeld)
+		if UI.label.Text ~= text then UI.label.Text = text end
 	end
 	UI.label.TextColor3 = aimHeld and Color3.fromRGB(144,238,144) or Color3.new(1,1,1)
 	Render.esp(list, now)
