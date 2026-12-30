@@ -491,7 +491,9 @@ function Aim.selectTarget(list, camera)
 	local target, bestRank, bestScreen = nil, 99, math.huge
 	for _, p in ipairs(list) do
 		if p.kind == "red" or p.kind == "yellow" then
-			local rank = p.character == State.locked and 0 or p.kind == "red" and 1 or 2
+			-- 紅 > 黃：鎖定的黃也要讓給紅，鎖定只在同色內優先
+			local rank = p.kind == "red" and (p.character == State.locked and 0 or 1)
+				or (p.character == State.locked and 2 or 3)
 			local toEnemy = p.head.Position - camera.CFrame.Position
 			local dist = toEnemy.Magnitude
 			if dist <= Config.maxDistance then
