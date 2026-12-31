@@ -1,6 +1,6 @@
 --[[
 aimbot.lua（重構版，依 功能與實現.md 架構）
-Q 自動射擊（按住 E 才射、開鏡 0.3 秒）／E 按住瞄準／Z 透視（頭上只顯示血量+武器）／X 畫線
+Q 自動射擊（按住 E 才射、開鏡 0.5 秒）／E 按住瞄準／Z 透視（頭上只顯示血量+武器）／X 畫線
 F 快速近戰（卡塔納類，再按切回原武器）／V Fly／B 穿牆／N 緊急隱藏／. 重置
 U 遠模型藏載（預設開）／P 面板
 顏色：紅看得見我／黃移動20步看得見／綠看不見／藍隊友
@@ -18,7 +18,7 @@ U 遠模型藏載（預設開）／P 面板
 local Config = {
 	maxDistance = 1500,
 	preaimSteps = 20,
-	scopeTime = 0.3,
+	scopeTime = 0.5,
 	intervals = {entity = 0.25, color = 0.1, preaim = 0.5, farScan = 5, text = 0.25, cleanup = 5},
 	colors = {
 		red = Color3.fromRGB(255, 60, 60),
