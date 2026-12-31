@@ -12,6 +12,10 @@ U 遠模型藏載（預設開）／P 面板
       不再 Destroy 又重建，改 Enabled 開關重用（官方：增刪 Highlight 會
       幾何重建、改屬性輕量）；TextLabel/Humanoid 引用快取，不每幀找子物件；
       沒按 E 不做目標選擇。未實測。
+2026-12-31 每日新功能：左下狀態列尾端加 FPS 數字（用既有 frameAvg，
+      0.25 秒更新一次、零額外每幀成本，方便分辨卡頓是腳本還是硬體，
+      配合 N 緊急隱藏前後對照）；自己血量 <=35 時狀態列變紅提醒
+      （該找掩體/用 medkit），血量只在狀態列更新時檢查。未實測。
 ]]
 
 -- ===== Config =====
@@ -37,7 +41,7 @@ local Player = Players.LocalPlayer
 
 local State = {
 	box = false, lines = false, autoShoot = false, farModels = true,
-	fly = false, noclip = false, hidden = false, flyVel = nil, flyGyro = nil, prevTool = nil, aimRange = 1,
+	fly = false, noclip = false, hidden = false, lowHp = false, flyVel = nil, flyGyro = nil, prevTool = nil, aimRange = 1,
 	locked = nil, aimStartAt = nil, lastShot = 0,
 	quality = 0, frameAvg = 1 / 30, bfsStep = 10,
 	savedMouseBehavior = nil, savedMouseIcon = nil,
@@ -378,10 +382,21 @@ function UI.build()
 		function() end, function() end)
 end
 function UI.statusText(aimHeld)
+	-- 只在狀態列更新間隔（0.25 秒）被呼叫：FPS 用既有 frameAvg 換算、
+	-- 自己血量在這裡順便檢查，兩者都不增加每幀成本。
+	local hum = Player.Character and Player.Character:FindFirstChildOfClass("Humanoid")
+	State.lowHp = hum ~= nil and hum.Health > 0 and hum.Health <= 35
+	local fps = math.min(999, math.floor(1 / math.max(State.frameAvg, 0.001) + 0.5))
 	local function tf(v) return v and "T" or "F" end
 	return string.format("自動射擊:%s 自動瞄準:%s 透視:%s 畫線:%s Fly:%s 穿牆:%s [A%d]",
 		tf(State.autoShoot), tf(aimHeld), tf(State.box), tf(State.lines),
 		tf(State.fly), tf(State.noclip), State.quality) .. " Yx" .. State.aimRange
+		.. " " .. fps .. "FPS"
+end
+local function statusColor(aimHeld)
+	-- 低血量紅色優先於瞄準綠色：先活下來再瞄
+	if State.lowHp then return Color3.fromRGB(255, 80, 80) end
+	return aimHeld and Color3.fromRGB(144, 238, 144) or Color3.new(1, 1, 1)
 end
 function UI.line(i)
 	if not UI.lines[i] or not UI.lines[i].Parent then
@@ -714,7 +729,7 @@ local function hideEsp()
 end
 local function resetAll()
 	State.box, State.lines, State.autoShoot, State.locked, State.aimStartAt = false, false, false, nil, nil
-	State.fly, State.noclip, State.hidden = false, false, false
+	State.fly, State.noclip, State.hidden, State.lowHp = false, false, false, false
 	stopFly(); setNoclip(false)
 	if UI.gui then UI.gui.Enabled = true end
 	State.lastShot, State.quality, State.frameAvg, State.bfsStep = 0, 0, 1/30, 10
@@ -932,6 +947,7 @@ local function mainLoop(deltaTime)
 			Timers.idleLabel = now
 			local text = UI.statusText(aimHeld)
 			if UI.label.Text ~= text then UI.label.Text = text end
+			UI.label.TextColor3 = statusColor(aimHeld)
 		end
 		return
 	end
@@ -954,14 +970,14 @@ local function mainLoop(deltaTime)
 		local text = UI.statusText(aimHeld)
 		if UI.label.Text ~= text then UI.label.Text = text end
 	end
-	UI.label.TextColor3 = aimHeld and Color3.fromRGB(144,238,144) or Color3.new(1,1,1)
+	UI.label.TextColor3 = statusColor(aimHeld)
 	Render.esp(list, now)
 	Render.lines(list, camera, preAimPoint)
 end
 
 -- 重生：舊角色狀態清掉，noclip/fly 依開關在新角色重新套用
 table.insert(connections, Player.CharacterAdded:Connect(function()
-	State.locked, State.prevTool, Cache.aimPart = nil, nil, nil
+	State.locked, State.prevTool, Cache.aimPart, State.lowHp = nil, nil, nil, false
 	stopFly()
 	task.defer(function()
 		if State.noclip then setNoclip(true) end
