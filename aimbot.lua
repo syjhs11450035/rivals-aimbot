@@ -16,6 +16,11 @@ U 遠模型藏載（預設開）／P 面板
       0.25 秒更新一次、零額外每幀成本，方便分辨卡頓是腳本還是硬體，
       配合 N 緊急隱藏前後對照）；自己血量 <=35 時狀態列變紅提醒
       （該找掩體/用 medkit），血量只在狀態列更新時檢查。未實測。
+2027-01-01 每日優化：顏色重算分攤多幀——原本所有敵人的顏色快取同幀
+      建立、同幀過期，每 0.1 秒有一幀重算全部人的 LOS（非紅還連帶
+      BFS 預瞄），形成週期性尖峰幀；改每幀最多重算 A0=6／A1=4／
+      A2=3 個，其餘先用舊顏色下一幀再算，過期時間自然錯開。
+      新出現的敵人（無快取）不受限直接算，不會沒顏色。未實測。
 ]]
 
 -- ===== Config =====
@@ -294,11 +299,24 @@ local function bfsPreaim(target, now)
 	Cache.preaim[target.character] = {time = now, result = result}
 	return result
 end
+-- 顏色重算預算（2027-01-01）：所有敵人的顏色快取原本同幀建立、同幀
+-- 過期，每 0.1 秒就有一幀要重算全部人的 LOS，非紅的還連帶觸發 BFS
+-- 預瞄（0.5 秒 TTL 也同步過期），形成週期性尖峰幀、規律頓一下。
+-- 改成每幀最多重算 N 個（FPS 越低 N 越小），其餘先回舊顏色、下一幀
+-- 再算；重算過的人 TTL 從那一幀起算，過期時間自然錯開、不會餓死
+-- （先算的先過期、排在前面）。新出現的敵人沒有快取可回，不受預算
+-- 限制直接算，確保不會沒顏色；隊友藍色不耗預算。
+local colorBudget = 0
+function Visibility.beginFrame()
+	colorBudget = State.quality == 2 and 3 or State.quality == 1 and 4 or 6
+end
 function Visibility.colorOf(target, now)
 	if target.teammate then return Config.colors.team, "team" end
 	local cached = Cache.color[target.character]
 	local ttl = State.quality == 2 and 0.3 or State.quality == 1 and 0.2 or Config.intervals.color
 	if cached and now - cached.time < ttl then return cached.color, cached.kind end
+	if cached and colorBudget <= 0 then return cached.color, cached.kind end
+	colorBudget -= 1
 	local color, kind
 	if losToMe(target, target.head.Position) then
 		color, kind = Config.colors.red, "red"
@@ -952,6 +970,7 @@ local function mainLoop(deltaTime)
 		return
 	end
 	local list = Entity.get(now)
+	Visibility.beginFrame()
 	for _, p in ipairs(list) do p.color, p.kind = Visibility.colorOf(p, now) end
 	if not aimHeld then State.locked = nil end
 	-- 沒按住 E 不選目標：只開透視/畫線時不必每幀算 sin/螢幕距離
